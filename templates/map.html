@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Global Threat Map</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet-ant-path@1.3.0/dist/leaflet-ant-path.js"></script>
+    <script src="https://cdn.socket.io/4.5.0/socket.io.min.js"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #0a0e17; font-family: 'Courier New', Courier, monospace; overflow: hidden; }
+        #map { height: 100vh; width: 100vw; background: #0a0e17; }
+        
+        /* Dark hacker filter */
+        .leaflet-layer { filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%); }
+
+        /* Side Panel */
+        #attack-panel {
+            position: absolute; top: 20px; right: 20px; width: 320px;
+            background: rgba(15, 20, 30, 0.95); border-left: 4px solid #ff0000;
+            color: #00ffcc; padding: 20px; border-radius: 8px; z-index: 1000;
+            box-shadow: 0 0 20px rgba(255, 0, 0, 0.3); display: none; backdrop-filter: blur(5px);
+        }
+        #attack-panel h2 { margin-top: 0; color: #ff0000; font-size: 18px; text-transform: uppercase; border-bottom: 1px solid #ff0000; padding-bottom: 10px; }
+        .data-row { margin-bottom: 10px; font-size: 14px; }
+        .data-label { color: #8892b0; font-size: 11px; text-transform: uppercase; }
+        .data-value { color: #ffffff; font-weight: bold; word-break: break-all; }
+
+        /* Top Countries Leaderboard */
+        #leaderboard {
+            position: absolute; top: 20px; left: 20px; width: 250px;
+            background: rgba(15, 20, 30, 0.95); border-left: 4px solid #00ffcc;
+            color: #ffffff; padding: 15px; border-radius: 8px; z-index: 1000;
+            box-shadow: 0 0 20px rgba(0, 255, 204, 0.2); backdrop-filter: blur(5px);
+        }
+        #leaderboard h3 { margin-top: 0; color: #00ffcc; font-size: 14px; text-transform: uppercase; border-bottom: 1px solid #00ffcc; padding-bottom: 10px; }
+        .country-row { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 5px; }
+        .country-name { color: #8892b0; }
+        .country-count { color: #ff0000; font-weight: bold; }
+
+        /* Live Ticker */
+        #ticker {
+            position: absolute; bottom: 0; left: 0; width: 100%; height: 40px;
+            background: rgba(10, 14, 23, 0.9); border-top: 1px solid #ff0000;
+            color: #ffffff; font-size: 14px; line-height: 40px; z-index: 1000;
+            overflow: hidden; white-space: nowrap; display: flex; align-items: center;
+        }
+        #ticker-text { padding-left: 100%; animation: ticker-anim 20s linear infinite; }
+        @keyframes ticker-anim { 0% { transform: translateX(0); } 100% { transform: translateX(-100%); } }
+
+        /* Ping Animation */
+        @keyframes ping { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(3); opacity: 0; } }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+
+    <!-- Top Attacking Countries -->
+    <div id="leaderboard">
+        <h3>🔥 Top Attacking Countries</h3>
+        <div id="country-list">
+            <div class="country-row"><span class="country-name">Waiting for data...</span></div>
+        </div>
+    </div>
+
+    <!-- Attack Details Panel -->
+    <div id="attack-panel">
+        <h2>⚠️ THREAT DETECTED</h2>
+        <div class="data-row"><div class="data-label">Attacker IP</div><div class="data-value" id="attacker-ip">-</div></div>
+        <div class="data-row"><div class="data-label">Location</div><div class="data-value" id="attacker-loc">-</div></div>
+        <div class="data-row"><div class="data-label">ISP / Network</div><div class="data-value" id="attacker-isp">-</div></div>
+        <div class="data-row"><div class="data-label">Target</div><div class="data-value" style="color: #00ffcc;">Kali Linux (Casablanca)</div></div>
+    </div>
+
+    <!-- Live Ticker -->
+    <div id="ticker">
+        <div id="ticker-text">🛡️ System Online. Monitoring network traffic for threats... | </div>
+    </div>
+
+    <script>
+        var map = L.map('map', { zoomControl: false }).setView([33.5731, -7.5898], 3);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+        // Permanent Target Marker
+        var targetIcon = L.divIcon({
+            className: 'custom-div-icon',
+            html: "<div style='background-color:#00ffcc; width:12px; height:12px; border-radius:50%; box-shadow: 0 0 15px #00ffcc; border: 2px solid #fff;'></div>",
+            iconSize: [12, 12], iconAnchor: [6, 6]
+        });
+        L.marker([33.5731, -7.5898], {icon: targetIcon}).addTo(map).bindPopup("Defended Network (Kali Linux)");
+
+        // Audio Setup
+        var alertSound = new Audio('/static/alert.mp3'); // Expects the file in a static folder
+        alertSound.volume = 0.5;
+
+        // Country Counter
+        var countryCounts = {};
+
+        var socket = io();
+        socket.on('new_attack', function(data) {
+            var attacker = [data.attacker.lat, data.attacker.lon];
+            var target = [data.target.lat, data.target.lon];
+
+            // 1. Play Sound
+            alertSound.play().catch(e => console.log("Audio play blocked by browser"));
+
+            // 2. Draw Line and Ping
+            L.polyline.antPath([attacker, target], {
+                "color": "#ff0000", "delay": 400, "dashArray": [10, 20], "weight": 3, "pulseColor": "#ffffff"
+            }).addTo(map);
+
+            var pulseIcon = L.divIcon({
+                className: 'custom-div-icon',
+                html: "<div style='background-color:#ff0000; width:10px; height:10px; border-radius:50%; box-shadow: 0 0 20px #ff0000; animation: ping 1s infinite;'></div>",
+                iconSize: [10, 10], iconAnchor: [5, 5]
+            });
+            L.marker(attacker, {icon: pulseIcon}).addTo(map).bindPopup("Attacker IP: " + data.attacker.ip);
+
+            // 3. Update Side Panel
+            document.getElementById('attack-panel').style.display = 'block';
+            document.getElementById('attacker-ip').innerText = data.attacker.ip;
+            document.getElementById('attacker-loc').innerText = data.attacker.city + ", " + data.attacker.country;
+            document.getElementById('attacker-isp').innerText = data.attacker.isp;
+
+            // 4. Update Ticker
+            var ticker = document.getElementById('ticker-text');
+            var newAttackText = ` ⚠️ Attack from ${data.attacker.city}, ${data.attacker.country} (${data.attacker.isp}) | `;
+            ticker.innerHTML += newAttackText;
+
+            // 5. Update Leaderboard
+            var country = data.attacker.country;
+            countryCounts[country] = (countryCounts[country] || 0) + 1;
+            
+            // Sort countries by count
+            var sortedCountries = Object.keys(countryCounts).sort((a, b) => countryCounts[b] - countryCounts[a]);
+            
+            var listHtml = "";
+            for (var i = 0; i < Math.min(sortedCountries.length, 5); i++) {
+                var c = sortedCountries[i];
+                listHtml += `<div class="country-row"><span class="country-name">${c}</span><span class="country-count">${countryCounts[c]}</span></div>`;
+            }
+            document.getElementById('country-list').innerHTML = listHtml;
+        });
+    </script>
+</body>
+</html>
