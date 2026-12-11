@@ -1,6 +1,6 @@
 # 🌍 Global Threat Intelligence Map
 
-![Threat Map](map-full.png)
+![Threat Map](Today's_Progress.png)
 
 ## 📖 Overview
 The **Global Threat Intelligence Map** is a real-time visualization tool that tracks network attacks as they happen. It reads Suricata IDS logs, uses a GeoIP API to find the physical location of the attacker, and draws a glowing red attack line on a dark-themed world map.
